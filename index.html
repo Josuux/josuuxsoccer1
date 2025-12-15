@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>8-Bit Soccer Game</title>
+<style>
+body { margin:0; background:#228B22; font-family:sans-serif; text-align:center; user-select:none; }
+canvas { display:block; margin:0 auto; background:#2E8B57; }
+#menu, #gameOverMenu { position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); z-index:10; }
+button { font-size:20px; padding:10px 20px; margin:10px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <button id="playBtn">Play</button><br>
+  <button id="difficultyBtn">Difficulty: Easy</button>
+</div>
+<div id="gameOverMenu" style="display:none;">
+  <h1 style="color:white;">Game Over!</h1>
+  <button id="restartBtn">Restart</button>
+</div>
+
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let gameState = "menu";
+let difficulty = "easy";
+let botSpeed = 3;
+
+const keys = {};
+let mouseDown = false;
+
+document.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+document.addEventListener('mousedown', ()=>mouseDown=true);
+document.addEventListener('mouseup', ()=>mouseDown=false);
+
+document.getElementById('playBtn').addEventListener('click', ()=>{
+  startGame();
+  document.getElementById('menu').style.display='none';
+});
+document.getElementById('difficultyBtn').addEventListener('click', ()=>{
+  if(difficulty==="easy"){ difficulty="medium"; botSpeed=4; }
+  else if(difficulty==="medium"){ difficulty="hard"; botSpeed=5; }
+  else if(difficulty==="hard"){ difficulty="nightmare"; botSpeed=6; }
+  else{ difficulty="easy"; botSpeed=3; }
+  document.getElementById('difficultyBtn').innerText="Difficulty: "+difficulty.charAt(0).toUpperCase()+difficulty.slice(1);
+});
+document.getElementById('restartBtn').addEventListener('click', ()=>{
+  startGame();
+  document.getElementById('gameOverMenu').style.display='none';
+});
+
+let player, ball, bots, goalkeeper;
+const numBots = 3;
+let lastElastico = 0;
+const elasticoCooldown = 30000;
+
+function startGame(){
+  player = {x:100, y:300, w:32, h:32, color:"blue", state:"idle", anim:0, hasBall:true};
+  ball = {x:player.x+12, y:player.y+12, size:8, dx:0, dy:0, moving:false};
+  goalkeeper = {x:750, y:270, w:40, h:60, speed:4};
+  bots=[];
+  for(let i=0;i<numBots;i++){
+    bots.push({x:650, y:150+i*100, w:32, h:32, color:"red", stunned:false, stunTime:0});
+  }
+  gameState="playing";
+}
+
+function coll(a,b){
+  return a.x < b.x+b.w &&
+         a.x+a.w > b.x &&
+         a.y < b.y+b.h &&
+         a.y+a.h > b.y;
+}
+
+function gameLoop(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(gameState==="playing"){
+    let speed=5;
+
+    // Player movement
+    if(keys['w']){ player.y-=speed; player.state='run'; }
+    if(keys['s']){ player.y+=speed; player.state='run'; }
+    if(keys['a']){ player.x-=speed; player.state='run'; }
+    if(keys['d']){ player.x+=speed; player.state='run'; }
+    if(!keys['w']&&!keys['s']&&!keys['a']&&!keys['d'] && player.state!=='dribble' && player.state!=='shoot') player.state='idle';
+
+    player.x=Math.max(0,Math.min(canvas.width-player.w, player.x));
+    player.y=Math.max(0,Math.min(canvas.height-player.h, player.y));
+
+    // Player animation tick
+    player.anim++;
+    if(player.anim>15) player.anim=0;
+
+    // Ball follows player
+    if(!ball.moving){
+      ball.x=player.x+player.w/2-ball.size/2;
+      ball.y=player.y+player.h/2-ball.size/2;
+    } else {
+      ball.x+=ball.dx;
+      ball.y+=ball.dy;
+      if(ball.x<0||ball.x>canvas.width||ball.y<0||ball.y>canvas.height) ball.moving=false;
+    }
+
+    // Elastico move
+    if(keys['1'] && Date.now()-lastElastico>elasticoCooldown){
+      player.state='dribble';
+      lastElastico=Date.now();
+    }
+
+    // Q dribble move
+    if(keys['q']){
+      bots.forEach(bot=>{
+        if(!bot.stunned && coll(player,bot)){
+          bot.stunned=true;
+          bot.stunTime=Date.now();
+        }
+      });
+    }
+
+    // Shooting
+    if(keys['2'] && mouseDown){
+      player.state='shoot';
+      ball.moving=true;
+      ball.dx=10;
+      ball.dy=0;
+    }
+
+    // Draw ball
+    ctx.fillStyle="white";
+    ctx.fillRect(ball.x,ball.y,ball.size,ball.size);
+
+    // Draw player
+    ctx.fillStyle=player.color;
+    if(player.state==='dribble'){ ctx.fillStyle="cyan"; }
+    if(player.state==='shoot'){ ctx.fillStyle="orange"; }
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+
+    // Draw bots
+    bots.forEach(bot=>{
+      if(bot.stunned) ctx.fillStyle="yellow"; else ctx.fillStyle=bot.color;
+      ctx.fillRect(bot.x, bot.y, bot.w, bot.h);
+
+      // Bot AI
+      if(!bot.stunned){
+        if(player.x>bot.x) bot.x+=botSpeed;
+        if(player.x<bot.x) bot.x-=botSpeed;
+        if(player.y>bot.y) bot.y+=botSpeed;
+        if(player.y<bot.y) bot.y-=botSpeed;
+      } else if(Date.now()-bot.stunTime>3000){ bot.stunned=false; }
+
+      // Game over
+      if(coll(player,bot) && player.hasBall) {
+        gameState="gameover";
+        document.getElementById('gameOverMenu').style.display='block';
+      }
+    });
+
+    // Draw goalkeeper
+    ctx.fillStyle="black";
+    ctx.fillRect(goalkeeper.x, goalkeeper.y, goalkeeper.w, goalkeeper.h);
+    if(ball.y>goalkeeper.y+goalkeeper.h/2) goalkeeper.y+=goalkeeper.speed;
+    if(ball.y<goalkeeper.y+goalkeeper.h/2) goalkeeper.y-=goalkeeper.speed;
+
+    // Goal detection
+    if(ball.x+ball.size>goalkeeper.x && ball.y+ball.size>goalkeeper.y && ball.y<goalkeeper.y+goalkeeper.h){
+      ball.moving=false; // goalkeeper saves
+    } else if(ball.x+ball.size>canvas.width){
+      ball.moving=false;
+      ball.x=player.x+player.w/2-ball.size/2;
+      ball.y=player.y+player.h/2-ball.size/2;
+    }
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
